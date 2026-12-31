@@ -498,7 +498,7 @@ class ErrorLog {
     protected static function tableCreate(): void {
 
         $method = __METHOD__;
-        self::$sqlExecutor->query("
+        new SqlRunner(self::$sqlExecutor)->runSqlScript("
         CREATE /* $method */ TABLE IF NOT EXISTS " . SqlUtils::fieldIt(self::$table) . " (
             `error_hash` VARCHAR(16) NOT NULL PRIMARY KEY COMMENT 'xxh3 hash of the normalized error template: file|line|error_type|error_code or sqlQueryTemplate',
 

@@ -36,6 +36,11 @@ class SqlRunner {
         if($script === false) {
             throw new RuntimeException("Could not read SQL file: $filePath");
         }
+        $this->runSqlScript($script);
+    }
+
+    /** Normalizes a string with one or more MySQL 8+ SQL statements for the target server, and executes each statement. */
+    public function runSqlScript(string $script): void {
         $statements = $this->normalizeStatement(
             $script,
             $this->sqlExecutor->collationAiCi(),

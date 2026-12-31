@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Ocallit\Sqler\ErrorLog;
 use Ocallit\Sqler\SqlExecutor;
 use Ocallit\Sqler\SqlRunner;
 use Ocallit\Sqler\SqlUtils;
@@ -16,6 +17,52 @@ class SqlRunnerTest extends TestCase {
         $runner = new SqlRunner(new SqlExecutor([]));
         return new ReflectionMethod($runner, 'normalizeStatement')
             ->invoke($runner, $script, SqlUtils::utf8CharsetAndCollation($serverInfo)['collation'], $serverInfo);
+    }
+
+    private function recordingExecutor(): SqlExecutor {
+        return new class([]) extends SqlExecutor {
+            public array $queries = [];
+
+            public function serverInfo(): array {return SqlUtils::parseServerVersion('5.7.44');}
+
+            public function query(string|mysqli_stmt $query, array $parameters = []): bool|array {
+                $this->queries[] = $query;
+                return true;
+            }
+        };
+    }
+
+    public function testRunSqlScriptAndRunSqlCommandsRunTheSame(): void {
+        $script = "CREATE TABLE x (a INT) COLLATE=utf8mb4_0900_ai_ci;\nINSERT INTO x VALUES (1);\n";
+        $expected = ['CREATE TABLE x (a INT) COLLATE=utf8mb4_unicode_520_ci', 'INSERT INTO x VALUES (1)'];
+
+        $executor = $this->recordingExecutor();
+        new SqlRunner($executor)->runSqlScript($script);
+        $this->assertSame($expected, $executor->queries);
+
+        $executor = $this->recordingExecutor();
+        $filePath = tempnam(sys_get_temp_dir(), 'sql');
+        file_put_contents($filePath, $script);
+        try {
+            new SqlRunner($executor)->runSqlCommands($filePath);
+        } finally {
+            unlink($filePath);
+        }
+        $this->assertSame($expected, $executor->queries);
+    }
+
+    public function testErrorLogCreatesItsTableForTheServer(): void {
+        $executor = $this->recordingExecutor();
+        $property = new ReflectionProperty(ErrorLog::class, 'sqlExecutor');
+        $previous = $property->getValue();
+        $property->setValue(null, $executor);
+        try {
+            new ReflectionMethod(ErrorLog::class, 'tableCreate')->invoke(null);
+        } finally {
+            $property->setValue(null, $previous);
+        }
+        $this->assertCount(1, $executor->queries);
+        $this->assertStringContainsString('COLLATE=utf8mb4_unicode_520_ci', $executor->queries[0]);
     }
 
     #[DataProvider('splitProvider')]
