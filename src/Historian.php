@@ -55,7 +55,7 @@ use function is_array;
  */
 class Historian {
     public static string $SessionNickKey = 'nick';
-    /** @noinspection PhpGetterAndSetterCanBeReplacedWithPropertyHooksInspection */
+
     protected array $ignoreDifferenceForFields = [
       'ultimo_cambio', 'ultimo_cambio_por',
       'last_changed', 'last_changed_by',
@@ -74,7 +74,7 @@ class Historian {
     protected ?DatabaseMetadata $metadata = null;
     /** @var array<string, array>|null columns of $table, null: not read yet */
     protected ?array $columns = null;
-    protected string $jsonSqlType = 'JSON';
+
     protected string $table;
     protected string $tableHistory;
     protected array $primaryKeys;
@@ -816,17 +816,19 @@ class Historian {
      */
     protected function historyTableCreate(): void {
         $method = __METHOD__;
-        $this->sqlExecutor->query( "
+        $query = "
         CREATE /* $method */ TABLE IF NOT EXISTS $this->tableHistory (
             `history_id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             `action` VARCHAR(32) NOT NULL,
             `motive` VARCHAR(191) NOT NULL DEFAULT '' COMMENT 'Optional short description of change',
             `pk` VARCHAR(191) NOT NULL COMMENT 'filed names tab separated, same order as in definition',
-            `record` $this->jsonSqlType,
+            `record` JSON,
             `user_nick` VARCHAR(32) COMMENT 'change by',
             `date` DATETIME(6) NOT NULL,
             KEY perRecord(pk, `date` DESC)
-        )");
+        )";
+        $sqlRunner = new SqlRunner($this->sqlExecutor);
+        $sqlRunner->runString($query);
     }
 
 }

@@ -31,16 +31,16 @@ class SqlRunner {
     public function __construct(protected readonly SqlExecutor $sqlExecutor) {}
 
     /** Reads a MySQL 8+ SQL file, normalizes it for the target server, and executes each statement. */
-    public function runSqlCommands(string $filePath): void {
+    public function runFile(string $filePath): void {
         $script = file_get_contents($filePath);
         if($script === false) {
             throw new RuntimeException("Could not read SQL file: $filePath");
         }
-        $this->runSqlScript($script);
+        $this->runString($script);
     }
 
     /** Normalizes a string with one or more MySQL 8+ SQL statements for the target server, and executes each statement. */
-    public function runSqlScript(string $script): void {
+    public function runString(string $script): void {
         $statements = $this->normalizeStatement(
             $script,
             $this->sqlExecutor->collationAiCi(),

@@ -37,14 +37,14 @@ class SqlRunnerTest extends TestCase {
         $expected = ['CREATE TABLE x (a INT) COLLATE=utf8mb4_unicode_520_ci', 'INSERT INTO x VALUES (1)'];
 
         $executor = $this->recordingExecutor();
-        new SqlRunner($executor)->runSqlScript($script);
+        new SqlRunner($executor)->runString($script);
         $this->assertSame($expected, $executor->queries);
 
         $executor = $this->recordingExecutor();
         $filePath = tempnam(sys_get_temp_dir(), 'sql');
         file_put_contents($filePath, $script);
         try {
-            new SqlRunner($executor)->runSqlCommands($filePath);
+            new SqlRunner($executor)->runFile($filePath);
         } finally {
             unlink($filePath);
         }
