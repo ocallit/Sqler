@@ -84,6 +84,7 @@ class SqlExecutor {
     protected const int ERROR_LOCK_WAIT_TIMEOUT = 1205;
     protected const int ERROR_LOCK_TABLE_FULL = 1206;
     protected const int ERROR_LOCK_DEADLOCK = 1213;
+    protected const int ERROR_LOCK_NOWAIT = 3572;
     protected const int ERROR_TRANSACTION_ROLLBACK = 1622;
     protected const int ERROR_XA_DEADLOCK = 1614;
     protected const int ERROR_SERVER_GONE = 2006;
@@ -130,6 +131,7 @@ class SqlExecutor {
      * Error: 1213 SQLSTATE: 40001 (ER_LOCK_DEADLOCK) Message: Deadlock found when trying to get lock; try restarting transaction
      * Error: 1622 SQLSTATE: HY000 (ER_WARN_ENGINE_TRANSACTION_ROLLBACK) Message: Storage engine %s does not support rollback for this statement.
      *      Transaction rolled back and must be restarted
+     * Error: 3572 SQLSTATE: HY000 (ER_LOCK_NOWAIT) Message: Statement aborted because lock(s) could not be acquired immediately and NOWAIT is set. (MySQL 8+)
      * Error: 1614 SQLSTATE: XA102 (ER_XA_RBDEADLOCK) Message: XA_RBDEADLOCK: Transaction branch was rolled back: deadlock was detected
      * Error: 2006 (CR_SERVER_GONE_ERROR) Message: MySQL server has gone away
      * Error: 2013 (CR_SERVER_LOST) Message: Lost connection to MySQL server during query
@@ -144,6 +146,7 @@ class SqlExecutor {
       SqlExecutor::ERROR_LOCK_TABLE_FULL => 1,
       SqlExecutor::ERROR_LOCK_DEADLOCK => 1,
       SqlExecutor::ERROR_TRANSACTION_ROLLBACK => 1,
+      SqlExecutor::ERROR_LOCK_NOWAIT => 1,
       SqlExecutor::ERROR_XA_DEADLOCK => 1,
       SqlExecutor::ERROR_SERVER_GONE => 1,
       SqlExecutor::ERROR_SERVER_LOST => 1
@@ -229,10 +232,8 @@ class SqlExecutor {
 
     /**
      * Opens the connection, trying up to $retries times with $retrySleep microseconds between attempts.
-     * Under MYSQLI_REPORT_STRICT real_connect() throws instead of returning false, so each attempt is caught here.
-     *
-     * @return void
-     * @throws \Exception
+     *  throws instead of returning false, so each attempt is caught here.
+     * @throws mysqli_sql_exception|Throwable
      */
     protected function connect():void {
         $this->serverInfo = null;
@@ -287,7 +288,6 @@ class SqlExecutor {
      * Same as query() but returns the raw result of runSql (mysqli_result is not fetched nor freed).
      *
      * @throws mysqli_sql_exception
-     * @throws \Exception
      */
     public function execute(string|mysqli_stmt $query, array $parameters = []): bool|array {
         return $this->runSql($query, $parameters);
@@ -336,7 +336,6 @@ class SqlExecutor {
      *   it must be a value the column can never hold; if nullable use row() and test for [] instead
      * @return string|null|bool value of the first column in the first row as string or null, $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function firstValue(string|mysqli_stmt $query, array $parameters = [], string|null|bool $default = ""):string|null|bool {
         $this->lastErrorNumber = 0;
@@ -358,7 +357,6 @@ class SqlExecutor {
      * @param int $resultType MYSQLI_ASSOC|MYSQLI_NUM|MYSQLI_BOTH
      * @return array [col1=>value1, ...] columns (tuple) of the first row only $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function row(string|mysqli_stmt $query, array $parameters = [], array $default =[], int $resultType = MYSQLI_ASSOC): array {
         $this->lastErrorNumber = 0;
@@ -381,7 +379,6 @@ class SqlExecutor {
      * @param int $resultType MYSQLI_ASSOC|MYSQLI_NUM|MYSQLI_BOTH
      * @return array [$key1=>[col1=>value1],$key2=>[]]
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function arrayKeyed(string|mysqli_stmt $query, string $key, array $parameters = [], array $default =[], int $resultType = MYSQLI_ASSOC): array {
         $this->lastErrorNumber = 0;
@@ -404,7 +401,6 @@ class SqlExecutor {
      * @param int $resultType MYSQLI_ASSOC|MYSQLI_NUM|MYSQLI_BOTH
      * @return array [[colName1=>value1, colName2=>value2, ...],[]], $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function array(string|mysqli_stmt $query, array $parameters = [], array $default =[], int $resultType = MYSQLI_ASSOC): array {
         $this->lastErrorNumber = 0;
@@ -427,7 +423,6 @@ class SqlExecutor {
      * @param array $default
      * @return array Multidimensional array keyed by specified columns in $keys, the rest of the column sin a key:value array
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKey(string|mysqli_stmt $query, array $keys, array $parameters = [], array $default = []): array {
         $this->lastErrorNumber = 0;
@@ -458,7 +453,6 @@ class SqlExecutor {
      * @param array $default
      * @return array
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKeyN(string|mysqli_stmt $query, int $numFields, array $parameters = [], array $default = []): array {
         $this->lastErrorNumber = 0;
@@ -509,7 +503,6 @@ class SqlExecutor {
      * @param array $default
      * @return array Multi-dimensional array using all but last column as keys, last column as values
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKeyLast(string|mysqli_stmt $query, array $parameters = [], array $default = []): array {
        $this->lastErrorNumber = 0;
@@ -559,7 +552,6 @@ class SqlExecutor {
      * @param array $default
      * @return array Multi-dimensional array with last field values accumulated in arrays
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKeyValue(string|mysqli_stmt $query, array $parameters = [], array $default = []): array {
         $this->lastErrorNumber = 0;
@@ -610,7 +602,6 @@ class SqlExecutor {
      * @param array $default
      * @return array [row1.col1 => row1.col2, row2.col1 => row2.col2, ...] a key => value array, $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function keyValue(string|mysqli_stmt $query, array $parameters = [], array $default =[]): array {
         $this->lastErrorNumber = 0;
@@ -632,7 +623,6 @@ class SqlExecutor {
      * @param array $default
      * @return array [row1.col1, row2.col1, ] the first column of every row , $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function vector(string|mysqli_stmt $query, array $parameters = [], array $default =[]): array {
         $this->lastErrorNumber = 0;
@@ -683,8 +673,8 @@ class SqlExecutor {
      * @param bool|null $readOnly false: READ WRITE (default), true: READ ONLY, null: no clause, the session default applies
      * @return void
      * @throws \Random\RandomException if random_int() finds no entropy for the retry pause
-     * @throws \Throwable any non mysqli_sql_exception raised by a query is rethrown after ROLLBACK, getLastErrorNumber() is 0
      * @throws mysqli_sql_exception when it fails, getLastErrorNumber() holds the code.
+     * @throws \Throwable
      *   Code 2006 or 2013 with the transaction not retried means the connection was lost while COMMIT ran:
      *   the server may or may not have committed, a caller that cares must check before running it again.
      */
@@ -1031,7 +1021,6 @@ class SqlExecutor {
      * @param array $parameters
      * @return bool|mysqli_result
      * @throws mysqli_sql_exception
-     * @throws \Exception
      */
     protected function runSql(string|mysqli_stmt $query, array $parameters = []):bool|mysqli_result {
         $this->lastErrorNumber = 0;
@@ -1046,7 +1035,6 @@ class SqlExecutor {
     }
 
     /** Execute SQL with retries; runSql owns the final reported error state.
-     * @throws \Exception
      * @throws \mysqli_sql_exception
      */
     protected function executeSql(string|mysqli_stmt $query, array $parameters = []):bool|mysqli_result {
@@ -1093,7 +1081,7 @@ class SqlExecutor {
     /**
      * @param int $errorNumber
      * @return bool
-     * @throws \Exception
+     * @throws \mysqli_sql_exception
      */
     protected function retryQuery(int $errorNumber):bool {
         if($this->insideTransaction)
