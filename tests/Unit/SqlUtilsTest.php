@@ -442,4 +442,41 @@ class SqlUtilsTest extends TestCase {
         ];
     }
 
+    #[DataProvider('useNewOnDuplicateProvider')]
+    public function testUseNewOnDuplicate(string $rawVersion, bool $expected): void {
+        $this->assertSame($expected, SqlUtils::utf8CharsetAndCollation(SqlUtils::parseServerVersion($rawVersion))['useNewOnDuplicate']);
+    }
+
+    public static function useNewOnDuplicateProvider(): array {
+        return [
+          'mysql 5.7' => ['5.7.44-log', false],
+          'mysql 8.0.18' => ['8.0.18', false],
+          'mysql 8.0.19' => ['8.0.19', true],
+          'mysql 9.7' => ['9.7.4', true],
+          'mariadb 10.6' => ['10.6.28-MariaDB-ubu2204', false],
+          'mariadb 11.8' => ['11.8.10-MariaDB-ubu2404', false],
+        ];
+    }
+
+    #[DataProvider('utf8CharsetAndCollationProvider')]
+    public function testUtf8CharsetAndCollation(string $rawVersion, string $charset, string $collation): void {
+        $defaults = SqlUtils::utf8CharsetAndCollation(SqlUtils::parseServerVersion($rawVersion));
+        $this->assertSame($charset, $defaults['charset']);
+        $this->assertSame($collation, $defaults['collation']);
+    }
+
+    public static function utf8CharsetAndCollationProvider(): array {
+        return [
+          'mysql 5.1' => ['5.1.73', 'utf8', 'utf8_unicode_ci'],
+          'mysql 5.5' => ['5.5.62', 'utf8mb4', 'utf8mb4_unicode_ci'],
+          'mysql 5.6' => ['5.6.51', 'utf8mb4', 'utf8mb4_unicode_520_ci'],
+          'mysql 5.7' => ['5.7.44-log', 'utf8mb4', 'utf8mb4_unicode_520_ci'],
+          'mysql 8.0' => ['8.0.46', 'utf8mb4', 'utf8mb4_0900_ai_ci'],
+          'mysql 9.7' => ['9.7.4', 'utf8mb4', 'utf8mb4_0900_ai_ci'],
+          'mariadb 5.5' => ['5.5.64-MariaDB-1~trusty', 'utf8mb4', 'utf8mb4_unicode_ci'],
+          'mariadb 10.6' => ['10.6.28-MariaDB-ubu2204', 'utf8mb4', 'utf8mb4_unicode_520_ci'],
+          'mariadb 10.11' => ['10.11.20-MariaDB-ubu2204', 'utf8mb4', 'utf8mb4_uca1400_ai_ci'],
+          'mariadb 11.8' => ['11.8.10-MariaDB-ubu2404', 'utf8mb4', 'utf8mb4_uca1400_ai_ci'],
+        ];
+    }
 }

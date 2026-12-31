@@ -122,8 +122,9 @@ class Historian {
           'date' => 'NOW(6)'
         ];
 
-        $insertHistorySql = $this->queryBuilder->insert($this->tableHistory, $insertValues);
         try {
+            $this->queryBuilder->useNewOnDuplicate = $this->sqlExecutor->serverDefaults()['useNewOnDuplicate'] ?? true;
+            $insertHistorySql = $this->queryBuilder->insert($this->tableHistory, $insertValues);
             $this->sqlExecutor->query($insertHistorySql['query'], $insertHistorySql['parameters']);
             return;
         } catch (Exception $e) {

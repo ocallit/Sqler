@@ -50,10 +50,10 @@ class SqlUtils {
     }
 
     /**
-     * Returns the recommended charset, AI/CI collation, and DATE/DATETIME defaults for the parsed server version.
+     * Returns the recommended charset, AI/CI collation, DATE/DATETIME defaults, and QueryBuilder's $useNewOnDuplicate for the parsed server version.
      *
      * @param array{type: string, version: string, major: int, minor: int, patch: int, raw: string} $serverInfo
-     * @return array{charset: string, collation: string, date_default: ?string, datetime_default: ?string}
+     * @return array{charset: string, collation: string, date_default: ?string, datetime_default: ?string, useNewOnDuplicate: bool}
      */
     public static function utf8CharsetAndCollation(array $serverInfo): array {
         $type = $serverInfo['type'] ?? 'mysql';
@@ -76,6 +76,7 @@ class SqlUtils {
                 'collation'        => $collation,
                 'date_default'     => version_compare($version, '10.2.1', '>=') ? '(CURRENT_DATE)' : null,
                 'datetime_default' => version_compare($version, '10.0.1', '>=') ? 'CURRENT_TIMESTAMP' : null,
+                'useNewOnDuplicate' => false, // MariaDB has no INSERT ... AS new
             ];
         }
 
@@ -96,6 +97,7 @@ class SqlUtils {
             'collation'        => $collation,
             'date_default'     => version_compare($version, '8.0.13', '>=') ? '(CURRENT_DATE)' : null,
             'datetime_default' => version_compare($version, '5.6.5', '>=') ? 'CURRENT_TIMESTAMP' : null,
+            'useNewOnDuplicate' => version_compare($version, '8.0.19', '>='),
         ];
     }
 

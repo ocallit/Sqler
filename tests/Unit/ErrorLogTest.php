@@ -2,7 +2,11 @@
 
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ocallit\Sqler\ErrorLog;
+use Ocallit\Sqler\QueryBuilder;
+use Ocallit\Sqler\SqlExecutor;
+use Ocallit\Sqler\SqlUtils;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -235,4 +239,42 @@ class ErrorLogTest extends TestCase {
         $this->assertSame('', $error['error_code']);
     }
 
+    #[DataProvider('saveSyntaxProvider')]
+    public function testSaveUsesTheServersOnDuplicateSyntax(string $rawVersion, string $expected, string $notExpected): void {
+        $executor = new class([]) extends SqlExecutor {
+            public string $rawVersion = '';
+            public array $queries = [];
+
+            public function serverInfo(): array {return SqlUtils::parseServerVersion($this->rawVersion);}
+
+            public function query(string|mysqli_stmt $query, array $parameters = []): bool|array {
+                $this->queries[] = $query;
+                return true;
+            }
+        };
+        $executor->rawVersion = $rawVersion;
+        $reflection = new ReflectionClass(ErrorLog::class);
+        $previousExecutor = $reflection->getStaticPropertyValue('sqlExecutor');
+        $previousBuilder = $reflection->getStaticPropertyValue('queryBuilder');
+        $reflection->setStaticPropertyValue('sqlExecutor', $executor);
+        $reflection->setStaticPropertyValue('queryBuilder', new QueryBuilder());
+        try {
+            ErrorLog::log('Business rule broken', 'domain');
+            $reflection->getMethod('save')->invoke(null);
+        } finally {
+            $reflection->setStaticPropertyValue('sqlExecutor', $previousExecutor);
+            $reflection->setStaticPropertyValue('queryBuilder', $previousBuilder);
+        }
+        $this->assertCount(1, $executor->queries);
+        $this->assertStringContainsString("`seen_count`=`error_log`.`seen_count`+$expected", $executor->queries[0]);
+        $this->assertStringNotContainsString($notExpected, $executor->queries[0]);
+    }
+
+    public static function saveSyntaxProvider(): array {
+        return [
+          'mysql 8' => ['8.0.46', 'new.`seen_count`', 'VALUES(`'],
+          'mysql 5.7' => ['5.7.44', 'VALUES(`seen_count`)', 'new'],
+          'mariadb' => ['11.8.10-MariaDB', 'VALUES(`seen_count`)', 'new'],
+        ];
+    }
 }
