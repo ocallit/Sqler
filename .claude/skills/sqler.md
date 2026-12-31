@@ -303,7 +303,7 @@ $errNo = $sql->getLastErrorNumber();
 ```
 
 **Automatic retries** (transparent, no code needed):
-- Deadlock (1213), lock timeout (1205), connection lost (2006, 2013)
+- Deadlock (1213), lock timeout (1205), row locked with NOWAIT (3572), connection lost (2006, 2013)
 - Only outside transactions; max 3 attempts, 50 ms between
 
 ---

@@ -184,6 +184,20 @@ class SqlExecutorTest extends TestCase {
         self::assertSame(0, $this->sqlExecutor->getLastErrorNumber());
     }
 
+    public function testLockedRowWithNowaitIsRetried(): void {
+        $attempts = 0;
+        $this->connectionWithQueryCallback(static function (string $query) use (&$attempts) {
+            if(str_starts_with($query, 'SELECT') && ++$attempts === 1)
+                throw new mysqli_sql_exception('NOWAIT is set', 3572);
+            return true;
+        });
+
+        $this->sqlExecutor->transaction(['SELECT 1 FROM t FOR UPDATE NOWAIT']);
+
+        self::assertSame(2, $attempts);
+        self::assertSame(0, $this->sqlExecutor->getLastErrorNumber());
+    }
+
     public function testRollbackFailureDoesNotReplaceTheReportedException(): void {
         $failure = new mysqli_sql_exception('Duplicate entry', 1062);
         $this->connectionWithQueryCallback(static function (string $query) use ($failure) {

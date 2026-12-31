@@ -239,6 +239,7 @@ try {
 // The library automatically retries on:
 // - Deadlocks (1213)
 // - Lock wait timeouts (1205) 
+// - Row locked on FOR UPDATE NOWAIT (3572, MySQL 8+)
 // - Connection lost errors (2006, 2013)
 // - Other transient errors
 

@@ -84,6 +84,7 @@ class SqlExecutor {
     protected const int ERROR_LOCK_WAIT_TIMEOUT = 1205;
     protected const int ERROR_LOCK_TABLE_FULL = 1206;
     protected const int ERROR_LOCK_DEADLOCK = 1213;
+    protected const int ERROR_LOCK_NOWAIT = 3572;
     protected const int ERROR_TRANSACTION_ROLLBACK = 1622;
     protected const int ERROR_XA_DEADLOCK = 1614;
     protected const int ERROR_SERVER_GONE = 2006;
@@ -128,6 +129,7 @@ class SqlExecutor {
      * Error: 1205 SQLSTATE: HY000 (ER_LOCK_WAIT_TIMEOUT) Message: Lock wait timeout exceeded; try restarting transaction
      * Error: 1206 SQLSTATE: HY000 (ER_LOCK_TABLE_FULL) Message: The total number of locks exceeds the lock table size
      * Error: 1213 SQLSTATE: 40001 (ER_LOCK_DEADLOCK) Message: Deadlock found when trying to get lock; try restarting transaction
+     * Error: 3572 SQLSTATE: HY000 (ER_LOCK_NOWAIT) Message: Statement aborted because lock(s) could not be acquired immediately and NOWAIT is set. (MySQL 8+)
      * Error: 1622 SQLSTATE: HY000 (ER_WARN_ENGINE_TRANSACTION_ROLLBACK) Message: Storage engine %s does not support rollback for this statement.
      *      Transaction rolled back and must be restarted
      * Error: 1614 SQLSTATE: XA102 (ER_XA_RBDEADLOCK) Message: XA_RBDEADLOCK: Transaction branch was rolled back: deadlock was detected
@@ -143,6 +145,7 @@ class SqlExecutor {
       SqlExecutor::ERROR_LOCK_WAIT_TIMEOUT => 1,
       SqlExecutor::ERROR_LOCK_TABLE_FULL => 1,
       SqlExecutor::ERROR_LOCK_DEADLOCK => 1,
+      SqlExecutor::ERROR_LOCK_NOWAIT => 1,
       SqlExecutor::ERROR_TRANSACTION_ROLLBACK => 1,
       SqlExecutor::ERROR_XA_DEADLOCK => 1,
       SqlExecutor::ERROR_SERVER_GONE => 1,
