@@ -7,15 +7,25 @@ namespace Ocallit\Sqler;
 use RuntimeException;
 
 class SqlRunner {
-    protected const string SINGLE_QUOTED = "'(?:\\\\.|''|[^'\\\\])*'";
-    protected const string DOUBLE_QUOTED = '"(?:\\\\.|""|[^"\\\\])*"';
-    protected const string BACKTICKED    = '`(?:``|[^`])*`';
+    // Possessive (++, *+): long strings must not exhaust the regex stack
+    protected const string SINGLE_QUOTED = "'(?:[^'\\\\]++|\\\\(?s:.)|'')*+'";
+    protected const string DOUBLE_QUOTED = '"(?:[^"\\\\]++|\\\\(?s:.)|"")*+"';
+    protected const string BACKTICKED    = '`(?:[^`]++|``)*+`';
+    protected const string LINE_COMMENT  = '(?:--(?=\\s|\\z)|#)[^\\r\\n]*+';
+    // Used in patterns delimited by /. The content of /*! ... */ is executed by the server, it is not skipped
     protected const string SKIP_TOKENS   = '(?:'
     . self::SINGLE_QUOTED . '|'
     . self::DOUBLE_QUOTED . '|'
-    . '/\\*.*?\\*/|'
-    . '(?:--|#)[^\\r\\n]*'
+    . '\\/\\*(?!!)(?s:.*?)\\*\\/|'
+    . self::LINE_COMMENT
     . ')(*SKIP)(*F)';
+    protected const string TOKEN = '/\\G(?:'
+    . '(?<comment>' . self::LINE_COMMENT . '|\\/\\*(?!!)(?s:.*?)\\*\\/)|'
+    . '(?<quoted>' . self::SINGLE_QUOTED . '|' . self::DOUBLE_QUOTED . '|' . self::BACKTICKED . '|\\/\\*!(?s:.*?)\\*\\/)|'
+    . '(?<unclosed>[\'"`]|\\/\\*)|'
+    . '(?<word>END\\s++(?:IF|LOOP|WHILE|REPEAT|CASE)\\b|[\\w\\x80-\\xff]++)|'
+    . '(?<space>\\n|[^\\S\\n]++)|'
+    . '(?<other>.))/i';
 
     /** Creates a runner bound to the given SQL executor. */
     public function __construct(protected readonly SqlExecutor $sqlExecutor) {}
@@ -37,24 +47,138 @@ class SqlRunner {
     }
 
     /**
-     * Strips full-line comments, adjusts collations, translates MySQL 8+ DDL for MariaDB when needed, and splits into statements.
+     * Splits into statements without full-line comments, adjusts collations and translates MySQL 8+ DDL for MariaDB when needed.
      *
      * @param array{type: string, version: string, major: int, minor: int, patch: int, raw: string} $serverInfo
      * @return string[]
      */
     protected function normalizeStatement(string $script, string $collation, array $serverInfo): array {
-        // Remove full-line `--` and `//` comments without touching quoted strings (e.g. URLs)
-        $script = preg_replace('/^\s*(?:--|\/\/).*$/m', '', $script) ?? $script;
+        $statements = [];
+        foreach($this->splitStatements($script) as $statement) {
+            $statement = $this->convertCollation($statement, $collation);
+            $statement = $this->convertGeneratedColumnsToMariaDb($statement, $serverInfo);
+            $statements[] = $this->convertJsonColumnsToMariaDb($statement, $serverInfo);
+        }
+        return $statements;
+    }
 
-        // Normalize AI/CI collation for the target server
-        $script = str_ireplace(['utf8mb4_unicode_ci', 'utf8mb4_0900_ai_ci'], $collation, $script);
+    /**
+     * Splits a script at its delimiters, never inside strings, quoted identifiers or comments.
+     * Understands the client command DELIMITER, and without it a CREATE TRIGGER, PROCEDURE, FUNCTION or EVENT
+     * whose body is a BEGIN ... END block. Full-line `--` and `//` comments are removed.
+     *
+     * @return string[]
+     * @throws RuntimeException on a string, quoted identifier or comment that is never closed
+     */
+    protected function splitStatements(string $script): array {
+        if(str_starts_with($script, "\xEF\xBB\xBF")) {
+            $script = substr($script, 3);
+        }
+        $statements = [];
+        $delimiter = ';';
+        $statement = '';
+        $hasCode = false;
+        $isLineStart = true;
+        $words = [];
+        $depth = 0;
+        $length = strlen($script);
+        $position = 0;
+        while($position < $length) {
+            if($depth === 0 && substr_compare($script, $delimiter, $position, strlen($delimiter)) === 0) {
+                if($hasCode) {
+                    $statements[] = trim($statement);
+                }
+                $position += strlen($delimiter);
+                $statement = '';
+                $hasCode = false;
+                $isLineStart = false;
+                $words = [];
+                continue;
+            }
+            if($isLineStart && preg_match('/\G(?:--|\/\/)[^\r\n]*+/', $script, $match, 0, $position)) {
+                $position += strlen($match[0]);
+                continue;
+            }
+            if($isLineStart && !$hasCode && preg_match('/\GDELIMITER[ \t]+(\S+)[^\r\n]*+/i', $script, $match, 0, $position)) {
+                $delimiter = $match[1];
+                $position += strlen($match[0]);
+                continue;
+            }
 
-        // Adapt MySQL 8+ DDL for MariaDB when needed
-        $script = $this->convertGeneratedColumnsToMariaDb($script, $serverInfo);
-        $script = $this->convertJsonColumnsToMariaDb($script, $serverInfo);
+            if(preg_match(self::TOKEN, $script, $match, PREG_UNMATCHED_AS_NULL, $position) !== 1) {
+                throw new RuntimeException('Could not parse the SQL script: ' . preg_last_error_msg());
+            }
+            if($match['unclosed'] !== null) {
+                $line = substr_count($script, "\n", 0, $position) + 1;
+                throw new RuntimeException("SQL script, line $line: $match[unclosed] is never closed");
+            }
+            if($match['word'] !== null) {
+                $depth = $this->blockDepth($depth, $words, $match['word'], $position > 0 ? $script[$position - 1] : '');
+            }
+            if($match['space'] === null) {
+                $isLineStart = false;
+                $hasCode = $hasCode || $match['comment'] === null;
+            } elseif($match['space'] === "\n") {
+                $isLineStart = true;
+            }
+            $statement .= $match[0];
+            $position += strlen($match[0]);
+        }
+        if($hasCode) {
+            $statements[] = trim($statement);
+        }
+        return $statements;
+    }
 
-        $parts = preg_split('/;\s*(?:\n|$)/', $script) ?: [];
-        return array_values(array_filter(array_map('trim', $parts)));
+    /**
+     * How many BEGIN and CASE are open after $word, always 0 outside a stored program.
+     *
+     * @param int $depth
+     * @param string[] $words the statement's first word, and once found the type of object it creates
+     * @param string $word
+     * @param string $previous character before $word, NEW.end and @begin are not keywords
+     * @return int
+     */
+    protected function blockDepth(int $depth, array &$words, string $word, string $previous): int {
+        $word = strtoupper($word);
+        if($words === []) {
+            $words[] = $word;
+            return 0;
+        }
+        if($words[0] !== 'CREATE') {
+            return 0;
+        }
+        if(count($words) === 1) {
+            if(in_array($word, ['TABLE', 'VIEW', 'INDEX', 'DATABASE', 'SCHEMA', 'USER', 'ROLE', 'TRIGGER', 'PROCEDURE', 'FUNCTION', 'EVENT'], true)) {
+                $words[] = $word;
+            }
+            return 0;
+        }
+        if(!in_array($words[1], ['TRIGGER', 'PROCEDURE', 'FUNCTION', 'EVENT'], true) || in_array($previous, ['.', '@', '$'], true)) {
+            return $depth;
+        }
+        if($word === 'BEGIN' || $word === 'CASE') {
+            return $depth + 1;
+        }
+        // END IF, END LOOP, END WHILE and END REPEAT do not close a BEGIN nor a CASE
+        return $word === 'END' || preg_match('/^END\s+CASE$/', $word) ? max(0, $depth - 1) : $depth;
+    }
+
+    /** Replaces MySQL's accent and case insensitive collations with the target server's, never inside string values or comments. */
+    protected function convertCollation(string $sql, string $collation): string {
+        $skip = self::SKIP_TOKENS;
+        $names = 'utf8mb4_unicode_ci|utf8mb4_0900_ai_ci';
+        // The name may be quoted: COLLATE='utf8mb4_unicode_ci'
+        return $this->regexResult(preg_replace(
+            "/\\b(?:COLLATE\\s*=?|collation_\\w+\\s*=)\\s*['\"]\\K(?:$names)(?=['\"])|$skip|\\b(?:$names)\\b/i",
+            $collation,
+            $sql
+        ));
+    }
+
+    /** A failed regex must stop the script, the statement would run without being translated. */
+    protected function regexResult(?string $result): string {
+        return $result ?? throw new RuntimeException('Could not translate the SQL statement: ' . preg_last_error_msg());
     }
 
     /** Translates MySQL 8+ JSON shorthand operators and generated column syntax for MariaDB. */
@@ -67,27 +191,27 @@ class SqlRunner {
         $sq = self::SINGLE_QUOTED;
 
         // 1. Replace MySQL JSON shorthand operators outside quoted strings and comments
-        $sql = preg_replace(
+        $sql = $this->regexResult(preg_replace(
             "/$skip|(`?[a-zA-Z_][a-zA-Z0-9_]*`?)\\s*->>\\s*($sq)/s",
             'JSON_UNQUOTE(JSON_EXTRACT($1, $2))',
             $sql
-        ) ?? $sql;
-        $sql = preg_replace(
+        ));
+        $sql = $this->regexResult(preg_replace(
             "/$skip|(`?[a-zA-Z_][a-zA-Z0-9_]*`?)\\s*->\\s*($sq)/s",
             'JSON_EXTRACT($1, $2)',
             $sql
-        ) ?? $sql;
+        ));
 
         // 2. For MariaDB < 10.2.0: drop "GENERATED ALWAYS" and rename "STORED" -> "PERSISTENT"
         if(version_compare($serverInfo['version'] ?? '0.0.0', '10.2.0', '<')) {
             $dq = self::DOUBLE_QUOTED;
-            $pattern = "/$skip|(?:(\\bGENERATED\\s+ALWAYS\\s+))?\\bAS\\s*(\\((?:[^()'\"]+|$sq|$dq|(?2))*\\))(?:\\s+(VIRTUAL|STORED)\\b)?/is";
+            $pattern = "/$skip|(?:(\\bGENERATED\\s+ALWAYS\\s+))?\\bAS\\s*(\\((?:[^()'\"]++|$sq|$dq|(?2))*+\\))(?:\\s+(VIRTUAL|STORED)\\b)?/is";
 
-            $sql = preg_replace_callback(
+            $sql = $this->regexResult(preg_replace_callback(
                 $pattern,
                 fn(array $m): string => $this->rewriteLegacyGeneratedColumn($m[0], $m[1], $m[2], $m[3] ?? ''),
                 $sql
-            ) ?? $sql;
+            ));
         }
 
         return $sql;
@@ -126,9 +250,9 @@ class SqlRunner {
         $dq = self::DOUBLE_QUOTED;
         $bt = self::BACKTICKED;
 
-        $outerPattern = "/$skip|(?<![\\w`])($bt|[a-zA-Z_][a-zA-Z0-9_]*)\\s+\\bJSON\\b((?:[^,()'\"`]+|$sq|$dq|$bt|(\\((?:[^()'\"`]+|$sq|$dq|$bt|(?3))*\\)))*)/is";
+        $outerPattern = "/$skip|(?<![\\w`])($bt|[a-zA-Z_][a-zA-Z0-9_]*)\\s+\\bJSON\\b((?:[^,()'\"`]++|$sq|$dq|$bt|(\\((?:[^()'\"`]++|$sq|$dq|$bt|(?3))*+\\)))*+)/is";
 
-        return preg_replace_callback(
+        return $this->regexResult(preg_replace_callback(
             $outerPattern,
             function(array $m) use ($colType, $hasJsonFuncs, $hasTextDefault): string {
                 $col = $m[1];
@@ -140,7 +264,7 @@ class SqlRunner {
                 return $col . ' ' . $colType . $tail;
             },
             $sql
-        ) ?? $sql;
+        ));
     }
 
     /** Rewrites or strips DEFAULT clauses in a JSON column definition while ignoring quoted strings. */
@@ -150,9 +274,9 @@ class SqlRunner {
         $bt = self::BACKTICKED;
 
         // Skip quoted strings/identifiers so COMMENT "DEFAULT '[]'" is untouched
-        $tailPattern = "/(?:$sq|$dq|$bt)(*SKIP)(*F)|\\s+\\bDEFAULT\\s+(?:(NULL)|(\\((?:[^()'\"`]+|$sq|$dq|$bt|(?2))*\\))|($sq)|($dq)|([a-zA-Z_][a-zA-Z0-9_]*\\s*(\\((?:[^()'\"`]+|$sq|$dq|$bt|(?6))*\\))))/i";
+        $tailPattern = "/(?:$sq|$dq|$bt)(*SKIP)(*F)|\\s+\\bDEFAULT\\s+(?:(NULL)|(\\((?:[^()'\"`]++|$sq|$dq|$bt|(?2))*+\\))|($sq)|($dq)|([a-zA-Z_][a-zA-Z0-9_]*\\s*(\\((?:[^()'\"`]++|$sq|$dq|$bt|(?6))*+\\))))/i";
 
-        return preg_replace_callback(
+        return $this->regexResult(preg_replace_callback(
             $tailPattern,
             function(array $d) use ($hasJsonFuncs, $hasTextDefault): string {
                 if(($d[1] ?? '') !== '') {
@@ -168,7 +292,7 @@ class SqlRunner {
                 return $this->resolveJsonDefault($expr, false, $hasJsonFuncs);
             },
             $tail
-        ) ?? $tail;
+        ));
     }
 
     /** Resolves a MySQL 8+ JSON default expression or literal into a MariaDB-compatible DEFAULT clause. */
