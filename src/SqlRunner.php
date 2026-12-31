@@ -189,22 +189,31 @@ class SqlRunner {
 
         $skip = self::SKIP_TOKENS;
         $sq = self::SINGLE_QUOTED;
+        $dq = self::DOUBLE_QUOTED;
+        $bt = self::BACKTICKED;
+        $name = "(?:$bt|[a-zA-Z_\\x80-\\xff][\\w\\x80-\\xff]*+)";
 
-        // 1. Replace MySQL JSON shorthand operators outside quoted strings and comments
+        // 1. Replace MySQL JSON shorthand operators outside quoted strings and comments: col, table.col or db.table.col
         $sql = $this->regexResult(preg_replace(
-            "/$skip|(`?[a-zA-Z_][a-zA-Z0-9_]*`?)\\s*->>\\s*($sq)/s",
+            "/$skip|($name(?:\\.$name){0,2})\\s*->>\\s*($sq)/s",
             'JSON_UNQUOTE(JSON_EXTRACT($1, $2))',
             $sql
         ));
         $sql = $this->regexResult(preg_replace(
-            "/$skip|(`?[a-zA-Z_][a-zA-Z0-9_]*`?)\\s*->\\s*($sq)/s",
+            "/$skip|($name(?:\\.$name){0,2})\\s*->\\s*($sq)/s",
             'JSON_EXTRACT($1, $2)',
             $sql
         ));
 
-        // 2. For MariaDB < 10.2.0: drop "GENERATED ALWAYS" and rename "STORED" -> "PERSISTENT"
+        // 2. MariaDB has no NOT NULL nor NULL on generated columns, dropped: there the column accepts NULL
+        $sql = $this->regexResult(preg_replace(
+            "/$skip|\\bAS\\s*(\\((?:[^()'\"`]++|$sq|$dq|$bt|(?1))*+\\))((?:\\s+(?:VIRTUAL|STORED|UNIQUE(?:\\s+KEY)?|COMMENT\\s*(?:$sq|$dq)))*+)\\s+(?:NOT\\s+)?NULL\\b/is",
+            'AS $1$2',
+            $sql
+        ));
+
+        // 3. For MariaDB < 10.2.0: drop "GENERATED ALWAYS" and rename "STORED" -> "PERSISTENT"
         if(version_compare($serverInfo['version'] ?? '0.0.0', '10.2.0', '<')) {
-            $dq = self::DOUBLE_QUOTED;
             $pattern = "/$skip|(?:(\\bGENERATED\\s+ALWAYS\\s+))?\\bAS\\s*(\\((?:[^()'\"]++|$sq|$dq|(?2))*+\\))(?:\\s+(VIRTUAL|STORED)\\b)?/is";
 
             $sql = $this->regexResult(preg_replace_callback(

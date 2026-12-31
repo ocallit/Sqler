@@ -77,6 +77,10 @@ class SqlRunnerTest extends TestCase {
           'mysql keeps json' => ['8.0.46', "CREATE TABLE x (j JSON, g INT AS (j->>'$.a') STORED)", "CREATE TABLE x (j JSON, g INT AS (j->>'$.a') STORED)"],
           'mariadb ->>' => ['10.11.20-MariaDB', "CREATE TABLE x (j JSON, g INT AS (j->>'$.a') STORED)", "CREATE TABLE x (j JSON, g INT AS (JSON_UNQUOTE(JSON_EXTRACT(j, '$.a'))) STORED)"],
           'mariadb ->' => ['10.11.20-MariaDB', "SELECT `j` -> '$.a', 'k->1' /* j->'$.a' */ FROM x", "SELECT JSON_EXTRACT(`j`, '$.a'), 'k->1' /* j->'$.a' */ FROM x"],
+          'mariadb table.col' => ['10.11.20-MariaDB', "SELECT x.j->>'$.a', `d b`.`x`.`j-1` -> '$.b' FROM x", "SELECT JSON_UNQUOTE(JSON_EXTRACT(x.j, '$.a')), JSON_EXTRACT(`d b`.`x`.`j-1`, '$.b') FROM x"],
+          'mariadb generated not null' => ['10.11.20-MariaDB', "CREATE TABLE x (a INT NOT NULL, g INT GENERATED ALWAYS AS (f(a)+1) STORED NOT NULL, h INT AS (a) VIRTUAL COMMENT 'AS (a) NOT NULL' NOT NULL, i INT AS (a) NULL, b INT NOT NULL)", "CREATE TABLE x (a INT NOT NULL, g INT GENERATED ALWAYS AS (f(a)+1) STORED, h INT AS (a) VIRTUAL COMMENT 'AS (a) NOT NULL', i INT AS (a), b INT NOT NULL)"],
+          'mariadb 5.5 generated not null' => ['5.5.64-MariaDB', "CREATE TABLE x (a INT, g INT GENERATED ALWAYS AS (a+1) STORED NOT NULL)", "CREATE TABLE x (a INT, g INT AS (a+1) PERSISTENT)"],
+          'mysql keeps generated not null' => ['8.0.46', "CREATE TABLE x (a INT, g INT AS (a+1) STORED NOT NULL)", "CREATE TABLE x (a INT, g INT AS (a+1) STORED NOT NULL)"],
           'mariadb json default' => ['10.11.20-MariaDB', "CREATE TABLE x (j JSON NOT NULL DEFAULT (JSON_ARRAY()) COMMENT 'DEFAULT (1)')", "CREATE TABLE x (j JSON NOT NULL DEFAULT '[]' COMMENT 'DEFAULT (1)')"],
           'mariadb 5.5' => ['5.5.64-MariaDB', "CREATE TABLE x (j JSON DEFAULT ('{}'), g INT GENERATED ALWAYS AS (a+1) STORED)", "CREATE TABLE x (j LONGTEXT, g INT AS (a+1) PERSISTENT)"],
         ];
