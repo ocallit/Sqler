@@ -256,7 +256,6 @@ class SqlExecutor {
                 $connected = false;
             }
             if($connected) {
-                $isReady = false;
                 try {
                     if($this->charset === '' || $this->collation === '') {
                         $defaults = $this->serverDefaults();
@@ -267,11 +266,10 @@ class SqlExecutor {
                     }
                     $this->mysqli->set_charset($this->charset);
                     $this->query("SET NAMES $this->charset COLLATE $this->collation");
-                    $isReady = true;
-                } finally {
+                } catch(mysqli_sql_exception $error) {
                     // Connected but without the charset: the next call would run with the server's default collation.
-                    if(!$isReady)
-                        $this->mysqli = null;
+                    $this->mysqli = null;
+                    throw $error;
                 }
                 return;
             }
@@ -330,6 +328,7 @@ class SqlExecutor {
 
     /**
      * return value of the first column in the first row as string or null, $default on not found
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $parameters
@@ -337,7 +336,6 @@ class SqlExecutor {
      *   it must be a value the column can never hold; if nullable use row() and test for [] instead
      * @return string|null|bool value of the first column in the first row as string or null, $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function firstValue(string|mysqli_stmt $query, array $parameters = [], string|null|bool $default = ""):string|null|bool {
         $this->lastErrorNumber = 0;
@@ -352,6 +350,7 @@ class SqlExecutor {
 
     /**
      * return columns (tuple) of the first row only [col1=>value1, ...] $default on not found
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $parameters
@@ -359,7 +358,6 @@ class SqlExecutor {
      * @param int $resultType MYSQLI_ASSOC|MYSQLI_NUM|MYSQLI_BOTH
      * @return array [col1=>value1, ...] columns (tuple) of the first row only $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function row(string|mysqli_stmt $query, array $parameters = [], array $default =[], int $resultType = MYSQLI_ASSOC): array {
         $this->lastErrorNumber = 0;
@@ -374,6 +372,7 @@ class SqlExecutor {
 
     /**
      * return [$key1=>[col1=>value1],$key2=>[]], $default on not found
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param string $key the column's value to use as key
@@ -382,7 +381,6 @@ class SqlExecutor {
      * @param int $resultType MYSQLI_ASSOC|MYSQLI_NUM|MYSQLI_BOTH
      * @return array [$key1=>[col1=>value1],$key2=>[]]
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function arrayKeyed(string|mysqli_stmt $query, string $key, array $parameters = [], array $default =[], int $resultType = MYSQLI_ASSOC): array {
         $this->lastErrorNumber = 0;
@@ -398,6 +396,7 @@ class SqlExecutor {
 
     /**
      * return [[colName1=>value1, colName2=>value2, ...],[]], $default on not found
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $parameters
@@ -405,7 +404,6 @@ class SqlExecutor {
      * @param int $resultType MYSQLI_ASSOC|MYSQLI_NUM|MYSQLI_BOTH
      * @return array [[colName1=>value1, colName2=>value2, ...],[]], $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function array(string|mysqli_stmt $query, array $parameters = [], array $default =[], int $resultType = MYSQLI_ASSOC): array {
         $this->lastErrorNumber = 0;
@@ -421,6 +419,7 @@ class SqlExecutor {
 
     /**
      * Multidimensional array keyed by specified columns in $keys, the rest of the column sin a key:value array
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $keys
@@ -428,7 +427,6 @@ class SqlExecutor {
      * @param array $default
      * @return array Multidimensional array keyed by specified columns in $keys, the rest of the column sin a key:value array
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKey(string|mysqli_stmt $query, array $keys, array $parameters = [], array $default = []): array {
         $this->lastErrorNumber = 0;
@@ -452,6 +450,7 @@ class SqlExecutor {
 
     /**
      * Multi-dimensional array keyed by specified columns number 1 to $numFields the rest of the columns in a key:value array
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param int $numFields Number of fields to use as keys
@@ -459,7 +458,6 @@ class SqlExecutor {
      * @param array $default
      * @return array
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKeyN(string|mysqli_stmt $query, int $numFields, array $parameters = [], array $default = []): array {
         $this->lastErrorNumber = 0;
@@ -504,13 +502,13 @@ class SqlExecutor {
      * This method allows for a flexible structure where the last column can be a primitive sql type.
      * IMPORTANT NOTE: If multiple rows have the same key structure, **later rows will overwrite earlier ones**
      *                 Path $parameters is assumed unique! Compare the difference with method multiKeyValue
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $parameters
      * @param array $default
      * @return array Multi-dimensional array using all but last column as keys, last column as values
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKeyLast(string|mysqli_stmt $query, array $parameters = [], array $default = []): array {
        $this->lastErrorNumber = 0;
@@ -554,13 +552,13 @@ class SqlExecutor {
      *     ]
      *   ]
      * ]
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $parameters
      * @param array $default
      * @return array Multi-dimensional array with last field values accumulated in arrays
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function multiKeyValue(string|mysqli_stmt $query, array $parameters = [], array $default = []): array {
         $this->lastErrorNumber = 0;
@@ -605,13 +603,13 @@ class SqlExecutor {
 
     /**
      * return [row1.col1 => row1.col2, row2.col1 => row2.col2, ...] a key => value array, $default on not found
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt $query
      * @param array $parameters
      * @param array $default
      * @return array [row1.col1 => row1.col2, row2.col1 => row2.col2, ...] a key => value array, $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function keyValue(string|mysqli_stmt $query, array $parameters = [], array $default =[]): array {
         $this->lastErrorNumber = 0;
@@ -627,13 +625,13 @@ class SqlExecutor {
 
     /**
      * return the first column of every row [row1.col1, row2.col1, ], $default on not found
+     * Only for queries that return rows, for INSERT/UPDATE/DELETE/DDL use query().
      *
      * @param string|mysqli_stmt  $query
      * @param array $parameters
      * @param array $default
      * @return array [row1.col1, row2.col1, ] the first column of every row , $default on not found
      * @throws mysqli_sql_exception
-     * @throws \Error when $query does not return a result set (INSERT/UPDATE/DELETE/DDL), use query()
      */
     public function vector(string|mysqli_stmt $query, array $parameters = [], array $default =[]): array {
         $this->lastErrorNumber = 0;
@@ -696,7 +694,6 @@ class SqlExecutor {
         $lastError = null;
         while(++$attempts <= $this->retries) {
             $committing = false;
-            $isHandled = false;
             try {
                 $this->begin($comment, $consistentSnapshot, $readOnly);
                 foreach($queries as $query)
@@ -707,11 +704,12 @@ class SqlExecutor {
                 $committing = true;
                 $this->commit($comment);
                 $this->lastErrorNumber = 0;
-                $isHandled = true;
                 return;
-            } catch(mysqli_sql_exception $e) {
-                $isHandled = true;
+            } catch(Throwable $e) {
                 try { $this->rollback($comment); } catch(mysqli_sql_exception) {}
+                if(!($e instanceof mysqli_sql_exception))
+                    /** @noinspection PhpUnhandledExceptionInspection a bug in the calling code, not for callers to catch */
+                    throw $e;
                 $lastError = $e;
                 if($this->giveUpTransaction($e, $committing))
                     break;
@@ -719,9 +717,6 @@ class SqlExecutor {
                 // to finish or the server to come back. Jitter keeps two deadlocked clients from colliding again.
                 if($attempts < $this->retries && $e->getCode() !== self::ERROR_LOCK_WAIT_TIMEOUT)
                     usleep(mt_rand(10000, 30000) * $attempts);
-            } finally {
-                if(!$isHandled)
-                    try { $this->rollback($comment); } catch(mysqli_sql_exception) {}
             }
         }
         $lastError ??= new mysqli_sql_exception("Transaction failed after $attempts attempts");
