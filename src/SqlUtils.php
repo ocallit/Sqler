@@ -5,7 +5,7 @@ namespace Ocallit\Sqler;
 
 use InvalidArgumentException;
 use RuntimeException;
-use \Stringable;
+use Stringable;
 use function explode;
 use function str_replace;
 use function chr;
@@ -25,39 +25,80 @@ class SqlUtils {
      * @return array{type: string, version: string, major: int, minor: int, patch: int, raw: string}
      *   type is 'mariadb' or 'mysql', version is "major.minor.patch" for version_compare()
      */
-    public static function parseServerVersion(string $raw): array {
+    public static function parseServerVersion(string $raw, string $comment = ''): array {
         $raw = trim($raw);
-        $isMariaDb = stripos($raw, 'mariadb') !== false;
-        $numbers = $isMariaDb ? preg_replace('/^5\.5\.5-/', '', $raw) : $raw;
+        $hasMariaPrefix = (bool)preg_match('/^5\.5\.5-(?=\d)/', $raw);
+        $isMariaDb = $hasMariaPrefix
+            || stripos($raw, 'mariadb') !== false
+            || stripos($comment, 'mariadb') !== false;
+
+        $numbers = $hasMariaPrefix ? substr($raw, 6) : $raw;
         preg_match('/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/', $numbers, $match);
+
         $major = (int)($match[1] ?? 0);
         $minor = (int)($match[2] ?? 0);
         $patch = (int)($match[3] ?? 0);
+
         return [
-          'type' => $isMariaDb ? 'mariadb' : 'mysql',
-          'version' => "$major.$minor.$patch",
-          'major' => $major,
-          'minor' => $minor,
-          'patch' => $patch,
-          'raw' => $raw,
+            'type' => $isMariaDb ? 'mariadb' : 'mysql',
+            'version' => "$major.$minor.$patch",
+            'major' => $major,
+            'minor' => $minor,
+            'patch' => $patch,
+            'raw' => $raw,
         ];
     }
 
     /**
-     * The utf8mb4 collations to try, best first, for text that compares accent insensitive and case insensitive (ai_ci), by server type and version:
-     * MySQL 8.0.1+ has utf8mb4_0900_ai_ci; older MySQL and every MariaDB use utf8mb4_unicode_ci, which every one of these servers has.
-     * (MariaDB 10.10+ documents utf8mb4_uca1400_ai_ci, but not every build has it, so it is not used.)
+     * Returns the recommended charset, AI/CI collation, and DATE/DATETIME defaults for the parsed server version.
      *
-     * @pure
-     * @param array{type: string, major: int, minor: int, patch: int} $serverInfo the result of parseServerVersion()
-     * @return string[]
+     * @param array{type: string, version: string, major: int, minor: int, patch: int, raw: string} $serverInfo
+     * @return array{charset: string, collation: string, date_default: ?string, datetime_default: ?string}
      */
-    public static function collationAiCiCandidates(array $serverInfo): array {
-        $version = $serverInfo['major'] * 10000 + $serverInfo['minor'] * 100 + $serverInfo['patch'];
-        if($serverInfo['type'] === 'mariadb')
-            return ['utf8mb4_unicode_ci'];
-        return $version >= 80001 ? ['utf8mb4_0900_ai_ci', 'utf8mb4_unicode_ci'] : ['utf8mb4_unicode_ci'];
+    public static function utf8CharsetAndCollation(array $serverInfo): array {
+        $type = $serverInfo['type'] ?? 'mysql';
+        $version = $serverInfo['version'] ?? '0.0.0';
+
+        if($type === 'mariadb') {
+            $charset = version_compare($version, '5.5.0', '<') ? 'utf8' : 'utf8mb4';
+            if($charset === 'utf8') {
+                $collation = 'utf8_unicode_ci';
+            } elseif(version_compare($version, '10.10.0', '>=')) {
+                $collation = 'utf8mb4_uca1400_ai_ci';
+            } elseif(version_compare($version, '10.0.2', '>=')) {
+                $collation = 'utf8mb4_unicode_520_ci';
+            } else {
+                $collation = 'utf8mb4_unicode_ci';
+            }
+
+            return [
+                'charset'          => $charset,
+                'collation'        => $collation,
+                'date_default'     => version_compare($version, '10.2.1', '>=') ? '(CURRENT_DATE)' : null,
+                'datetime_default' => version_compare($version, '10.0.1', '>=') ? 'CURRENT_TIMESTAMP' : null,
+            ];
+        }
+
+        // MySQL
+        $charset = version_compare($version, '5.5.3', '<') ? 'utf8' : 'utf8mb4';
+        if($charset === 'utf8') {
+            $collation = 'utf8_unicode_ci';
+        } elseif(version_compare($version, '8.0.0', '>=')) {
+            $collation = 'utf8mb4_0900_ai_ci';
+        } elseif(version_compare($version, '5.6.1', '>=')) {
+            $collation = 'utf8mb4_unicode_520_ci';
+        } else {
+            $collation = 'utf8mb4_unicode_ci';
+        }
+
+        return [
+            'charset'          => $charset,
+            'collation'        => $collation,
+            'date_default'     => version_compare($version, '8.0.13', '>=') ? '(CURRENT_DATE)' : null,
+            'datetime_default' => version_compare($version, '5.6.5', '>=') ? 'CURRENT_TIMESTAMP' : null,
+        ];
     }
+
 
     /**
      * Changes a column name to a nice label or title
@@ -313,6 +354,5 @@ REGEX;
 
         return [$sql, $values];
     }
-
 
 }

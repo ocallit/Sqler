@@ -10,8 +10,6 @@ use mysqli_sql_exception;
 use mysqli_stmt;
 use SensitiveParameter;
 use Throwable;
-use function array_column;
-use function array_fill;
 use function array_key_exists;
 use function array_merge;
 use function count;
@@ -231,8 +229,7 @@ class SqlExecutor {
      * Under MYSQLI_REPORT_STRICT real_connect() throws instead of returning false, so each attempt is caught here.
      *
      * @return void
-     * @throws mysqli_sql_exception getCode() is the mysqli connect errno (see is_last_error_connect()),
-     *   0 when setting an option failed
+     * @throws \Exception
      */
     protected function connect():void {
         $this->serverInfo = null;
@@ -255,10 +252,15 @@ class SqlExecutor {
                 $connected = false;
             }
             if($connected) {
+                if($this->charset === '' || $this->collation === '') {
+                    $defaults = SqlUtils::utf8CharsetAndCollation($this->serverInfo());
+                    if($this->charset === '')
+                        $this->charset = $defaults['charset'] ?? 'utf8mb4';
+                    if($this->collation === '')
+                        $this->collation = $defaults['collation'] ?? 'utf8mb4_0900_ai_ci';
+                }
                 $this->mysqli->set_charset($this->charset);
-                // $charset = SqlUtils::strIt($this->charset);
-                // $collation = SqlUtils::strIt($this->collation);
-                $this->query( "SET NAMES $this->charset COLLATE $this->collation");
+                $this->query("SET NAMES $this->charset COLLATE $this->collation");
                 return;
             }
             if($attempts < $this->retries)
@@ -275,6 +277,7 @@ class SqlExecutor {
      * Same as query() but returns the raw result of runSql (mysqli_result is not fetched nor freed).
      *
      * @throws mysqli_sql_exception
+     * @throws \Exception
      */
     public function execute(string|mysqli_stmt $query, array $parameters = []): bool|array {
         return $this->runSql($query, $parameters);
@@ -852,7 +855,14 @@ class SqlExecutor {
      * @throws mysqli_sql_exception
      */
     public function serverInfo(): array {
-        return $this->serverInfo ??= SqlUtils::parseServerVersion((string)($this->row('SELECT VERSION() AS version')['version'] ?? ''));
+        if($this->serverInfo !== null) {
+            return $this->serverInfo;
+        }
+        $row = $this->row('SELECT VERSION() AS version, @@version_comment AS comment');
+        return $this->serverInfo = SqlUtils::parseServerVersion(
+            (string)($row['version'] ?? ''),
+            (string)($row['comment'] ?? '')
+        );
     }
 
     /** @return string 'mysql' or 'mariadb' */
@@ -865,26 +875,9 @@ class SqlExecutor {
         return $this->serverInfo()['version'];
     }
 
-    /**
-     * The utf8mb4 collation for text that compares accent insensitive and case insensitive on this server: the best of
-     * SqlUtils::collationAiCiCandidates() that the server really has (information_schema.COLLATIONS). Asked once per connection.
-     * Use it to create tables: "DEFAULT CHARSET=utf8mb4 COLLATE=" . $sql->collationAiCi()
-     *
-     * @return string utf8mb4_0900_ai_ci or utf8mb4_unicode_ci
-     * @throws mysqli_sql_exception
-     */
+
     public function collationAiCi(): string {
-        if($this->collationAiCi !== null)
-            return $this->collationAiCi;
-        $candidates = SqlUtils::collationAiCiCandidates($this->serverInfo());
-        $placeholders = implode(',', array_fill(0, count($candidates), '?'));
-        $has = array_column($this->array(
-          "SELECT COLLATION_NAME FROM information_schema.COLLATIONS WHERE CHARACTER_SET_NAME = 'utf8mb4' AND COLLATION_NAME IN ($placeholders)",
-          $candidates), 'COLLATION_NAME');
-        foreach($candidates as $candidate)
-            if(in_array($candidate, $has, true))
-                return $this->collationAiCi = $candidate;
-        return $this->collationAiCi = 'utf8mb4_unicode_ci';
+        return SqlUtils::utf8CharsetAndCollation($this->serverInfo())['collation'];
     }
 
     /**
@@ -894,8 +887,6 @@ class SqlExecutor {
      * @return bool True if the last error was a table not found error
      */
     public function is_last_error_table_not_found(): bool {
-
-
         return in_array($this->lastErrorNumber, [
           SqlExecutor::ERROR_TABLE_NOT_FOUND,
           SqlExecutor::ERROR_NO_SUCH_TABLE,
@@ -1020,6 +1011,7 @@ class SqlExecutor {
      * @param array $parameters
      * @return bool|mysqli_result
      * @throws mysqli_sql_exception
+     * @throws \Exception
      */
     protected function runSql(string|mysqli_stmt $query, array $parameters = []):bool|mysqli_result {
         $this->lastErrorNumber = 0;
@@ -1033,7 +1025,10 @@ class SqlExecutor {
         }
     }
 
-    /** Execute SQL with retries; runSql owns the final reported error state. */
+    /** Execute SQL with retries; runSql owns the final reported error state.
+     * @throws \Exception
+     * @throws \mysqli_sql_exception
+     */
     protected function executeSql(string|mysqli_stmt $query, array $parameters = []):bool|mysqli_result {
         if(empty($this->mysqli))
             $this->connect();
@@ -1078,7 +1073,7 @@ class SqlExecutor {
     /**
      * @param int $errorNumber
      * @return bool
-     * @throws mysqli_sql_exception
+     * @throws \Exception
      */
     protected function retryQuery(int $errorNumber):bool {
         if($this->insideTransaction)
