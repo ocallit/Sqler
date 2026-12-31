@@ -43,6 +43,8 @@ class SqlExecutor {
     /** @var array{type: string, version: string, major: int, minor: int, patch: int, raw: string}|null cache of serverInfo(), per connection */
     protected ?array $serverInfo = null;
     protected ?string $collationAiCi = null;
+    /** @var array{charset: string, collation: string, date_default: ?string, datetime_default: ?string, useNewOnDuplicate: bool}|null cache of serverDefaults(), per connection */
+    protected ?array $serverDefaults = null;
 
     /**
      * @var array{
@@ -235,6 +237,7 @@ class SqlExecutor {
     protected function connect():void {
         $this->serverInfo = null;
         $this->collationAiCi = null;
+        $this->serverDefaults = null;
         $this->mysqli = new mysqli();
         foreach($this->connectOptions as $option => $value)
             if(!$this->mysqli->options($option, $value)) {
@@ -255,7 +258,7 @@ class SqlExecutor {
             if($connected) {
                 try {
                     if($this->charset === '' || $this->collation === '') {
-                        $defaults = SqlUtils::utf8CharsetAndCollation($this->serverInfo());
+                        $defaults = $this->serverDefaults();
                         if($this->charset === '')
                             $this->charset = $defaults['charset'] ?? 'utf8mb4';
                         if($this->collation === '')
@@ -882,9 +885,19 @@ class SqlExecutor {
         return $this->serverInfo()['version'];
     }
 
+    /**
+     * SqlUtils::utf8CharsetAndCollation() for this server, resolved once per connection.
+     * new QueryBuilder($sql->serverDefaults()['useNewOnDuplicate'])
+     *
+     * @return array{charset: string, collation: string, date_default: ?string, datetime_default: ?string, useNewOnDuplicate: bool}
+     * @throws mysqli_sql_exception
+     */
+    public function serverDefaults(): array {
+        return $this->serverDefaults ??= SqlUtils::utf8CharsetAndCollation($this->serverInfo());
+    }
 
     public function collationAiCi(): string {
-        return SqlUtils::utf8CharsetAndCollation($this->serverInfo())['collation'];
+        return $this->serverDefaults()['collation'];
     }
 
     /**

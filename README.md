@@ -84,10 +84,12 @@ $statusCounts = $sql->keyValue("SELECT status, COUNT(*) FROM orders GROUP BY sta
 $sql->serverType();     // 'mysql' or 'mariadb'
 $sql->serverVersion();  // '8.0.36', '10.11.14' (version_compare() friendly)
 $sql->serverInfo();     // ['type' => 'mariadb', 'version' => '10.11.14', 'major' => 10, 'minor' => 11, 'patch' => 14, 'raw' => '10.11.14-MariaDB-0ubuntu0.24.04.1']
-$sql->collationAiCi();  // utf8mb4 collation that ignores accents and case: utf8mb4_0900_ai_ci on MySQL 8.0.1+, utf8mb4_unicode_ci on older MySQL and on MariaDB
+$sql->collationAiCi();  // utf8mb4 collation that ignores accents and case: utf8mb4_0900_ai_ci on MySQL 8, utf8mb4_uca1400_ai_ci on MariaDB 10.10+, utf8mb4_unicode_520_ci or utf8mb4_unicode_ci on older ones
+$sql->serverDefaults(); // ['charset' => ..., 'collation' => ..., 'date_default' => ..., 'datetime_default' => ..., 'useNewOnDuplicate' => bool]
+$qb = new QueryBuilder($sql->serverDefaults()['useNewOnDuplicate']); // ON DUPLICATE KEY UPDATE syntax the server understands
 $sql->query("CREATE TABLE t (...) DEFAULT CHARSET=utf8mb4 COLLATE=" . $sql->collationAiCi());
 ```
-The server is asked once per connection. `collationAiCi()` only returns a collation the server really has (it checks `information_schema.COLLATIONS`).
+The server is asked once per connection, the rest is resolved from its version and cached.
 
 
 **Error Handling with Smart Recovery:**

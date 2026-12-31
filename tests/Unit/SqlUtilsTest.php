@@ -442,6 +442,22 @@ class SqlUtilsTest extends TestCase {
         ];
     }
 
+    #[DataProvider('useNewOnDuplicateProvider')]
+    public function testUseNewOnDuplicate(string $rawVersion, bool $expected): void {
+        $this->assertSame($expected, SqlUtils::utf8CharsetAndCollation(SqlUtils::parseServerVersion($rawVersion))['useNewOnDuplicate']);
+    }
+
+    public static function useNewOnDuplicateProvider(): array {
+        return [
+          'mysql 5.7' => ['5.7.44-log', false],
+          'mysql 8.0.18' => ['8.0.18', false],
+          'mysql 8.0.19' => ['8.0.19', true],
+          'mysql 9.7' => ['9.7.4', true],
+          'mariadb 10.6' => ['10.6.28-MariaDB-ubu2204', false],
+          'mariadb 11.8' => ['11.8.10-MariaDB-ubu2404', false],
+        ];
+    }
+
     #[DataProvider('utf8CharsetAndCollationProvider')]
     public function testUtf8CharsetAndCollation(string $rawVersion, string $charset, string $collation): void {
         $defaults = SqlUtils::utf8CharsetAndCollation(SqlUtils::parseServerVersion($rawVersion));
