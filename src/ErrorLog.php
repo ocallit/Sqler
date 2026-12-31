@@ -318,10 +318,14 @@ class ErrorLog {
         $errors = self::$errors;
         self::$errors = [];
         self::$kept = [];
+        try {
+            self::$queryBuilder->useNewOnDuplicate = self::$sqlExecutor->serverDefaults()['useNewOnDuplicate'] ?? true;
+        } catch (Throwable) { }
+        $newSeenCount = self::$queryBuilder->useNewOnDuplicate ? 'new.`seen_count`' : 'VALUES(`seen_count`)';
         $table = SqlUtils::fieldIt(self::$table);
         $refresh = ['last_seen', 'seen_count', 'status', 'user_nick', 'user_agent', 'request_uri'];
         $override = [
-          'seen_count' => "$table.`seen_count`+new.`seen_count`",
+          'seen_count' => "$table.`seen_count`+$newSeenCount",
           'status' => "IF($table.`status`='Won''t Fix',$table.`status`,'Bug')",
         ];
         foreach($errors as $hash => $error) {
