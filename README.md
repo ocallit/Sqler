@@ -270,8 +270,8 @@ $sql = new SqlExecutor(
         MYSQLI_INIT_COMMAND => 'SET AUTOCOMMIT = 1',
         MYSQLI_OPT_CONNECT_TIMEOUT => 10
     ],
-    charset: 'utf8mb4',
-    coalition: 'utf8mb4_0900_ai_ci'
+    charset: '',   // '' (default): the best utf8 the server has
+    collation: ''  // '' (default): the best accent and case insensitive collation the server has
 );
 ```
 

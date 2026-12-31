@@ -37,8 +37,8 @@ use function usleep;
 
 class SqlExecutor {
     protected mysqli|null $mysqli = null;
-    protected string $charset = 'utf8mb4';
-    protected string $collation = 'utf8mb4_0900_ai_ci';
+    protected string $charset = '';
+    protected string $collation = '';
 
     /** @var array{type: string, version: string, major: int, minor: int, patch: int, raw: string}|null cache of serverInfo(), per connection */
     protected ?array $serverInfo = null;
@@ -205,16 +205,17 @@ class SqlExecutor {
      *
      * @param array{hostname: ?string, username: ?string, password: ?string, database: ?string, port: ?string, socket: ?string, flags: int } $connect
      * @param array $connect_options default [MYSQLI_INIT_COMMAND => 'SET AUTOCOMMIT = 1']
-     * @param string $charset default utf8mb4
-     * @param string $collation default utf8mb4_0900_ai_ci
+     * @param string $charset default '' the best utf8 for the server, see SqlUtils::utf8CharsetAndCollation()
+     * @param string $collation default '' the best accent and case insensitive collation for the server.
+     *   When provided the caller must ensure the server has them and that they match
      * @param int $flags
      */
     public function __construct(
       #[SensitiveParameter]
       array $connect,
         array $connect_options = [],
-        string $charset = 'utf8mb4',  // 5.7 'utf8',
-        string $collation = 'utf8mb4_0900_ai_ci', // 5.7 'utf8_unicode_ci',
+        string $charset = '',
+        string $collation = '',
         int $flags = 0
     ) {
         $this->connect = array_merge($this->connect, $connect) ;
@@ -252,15 +253,21 @@ class SqlExecutor {
                 $connected = false;
             }
             if($connected) {
-                if($this->charset === '' || $this->collation === '') {
-                    $defaults = SqlUtils::utf8CharsetAndCollation($this->serverInfo());
-                    if($this->charset === '')
-                        $this->charset = $defaults['charset'] ?? 'utf8mb4';
-                    if($this->collation === '')
-                        $this->collation = $defaults['collation'] ?? 'utf8mb4_0900_ai_ci';
+                try {
+                    if($this->charset === '' || $this->collation === '') {
+                        $defaults = SqlUtils::utf8CharsetAndCollation($this->serverInfo());
+                        if($this->charset === '')
+                            $this->charset = $defaults['charset'] ?? 'utf8mb4';
+                        if($this->collation === '')
+                            $this->collation = $defaults['collation'] ?? 'utf8mb4_0900_ai_ci';
+                    }
+                    $this->mysqli->set_charset($this->charset);
+                    $this->query("SET NAMES $this->charset COLLATE $this->collation");
+                } catch(Throwable $error) {
+                    // Connected but without the charset: the next call would run with the server's default collation.
+                    $this->mysqli = null;
+                    throw $error;
                 }
-                $this->mysqli->set_charset($this->charset);
-                $this->query("SET NAMES $this->charset COLLATE $this->collation");
                 return;
             }
             if($attempts < $this->retries)

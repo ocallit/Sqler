@@ -21,6 +21,12 @@ class SqlExecutorTest extends TestCase {
         ]);
     }
     
+    public function testCharsetAndCollationDefaultToServerDetection(): void {
+        $reflection = new ReflectionClass($this->sqlExecutor);
+        $this->assertSame('', $reflection->getProperty('charset')->getValue($this->sqlExecutor));
+        $this->assertSame('', $reflection->getProperty('collation')->getValue($this->sqlExecutor));
+    }
+
     #[DataProvider('isLastErrorProvider')]
     public function testErrorCheckMethods(string $method, int $errorCode, bool $expected): void {
         // Use reflection to set the mysqli property with a mock
