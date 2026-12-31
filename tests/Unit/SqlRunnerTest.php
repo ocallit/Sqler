@@ -32,19 +32,19 @@ class SqlRunnerTest extends TestCase {
         };
     }
 
-    public function testRunSqlScriptAndRunSqlCommandsRunTheSame(): void {
+    public function testRunFileAndRunStringRunTheSame(): void {
         $script = "CREATE TABLE x (a INT) COLLATE=utf8mb4_0900_ai_ci;\nINSERT INTO x VALUES (1);\n";
         $expected = ['CREATE TABLE x (a INT) COLLATE=utf8mb4_unicode_520_ci', 'INSERT INTO x VALUES (1)'];
 
         $executor = $this->recordingExecutor();
-        new SqlRunner($executor)->runSqlScript($script);
+        new SqlRunner($executor)->runString($script);
         $this->assertSame($expected, $executor->queries);
 
         $executor = $this->recordingExecutor();
         $filePath = tempnam(sys_get_temp_dir(), 'sql');
         file_put_contents($filePath, $script);
         try {
-            new SqlRunner($executor)->runSqlCommands($filePath);
+            new SqlRunner($executor)->runFile($filePath);
         } finally {
             unlink($filePath);
         }
